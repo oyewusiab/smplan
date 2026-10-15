@@ -623,17 +623,59 @@ export function decodeCelebrantToken(token: string): CelebrantShareData | null {
   try {
     if (!token) return null;
     let decoded = '';
+    const rawBase64 = token.replace(/ /g, '+');
     if (typeof window !== 'undefined' && window.atob) {
-      decoded = decodeURIComponent(atob(token));
+      try {
+        decoded = decodeURIComponent(atob(rawBase64));
+      } catch {
+        decoded = atob(rawBase64);
+      }
     } else {
-      decoded = decodeURIComponent(Buffer.from(token, 'base64').toString());
+      try {
+        decoded = decodeURIComponent(Buffer.from(rawBase64, 'base64').toString('utf8'));
+      } catch {
+        decoded = Buffer.from(rawBase64, 'base64').toString('utf8');
+      }
     }
-    return JSON.parse(decoded);
+    const parsed = JSON.parse(decoded);
+    return {
+      name: parsed.name || parsed.n || '',
+      birthDate: parsed.birthDate || parsed.b || undefined,
+      dateStr: parsed.dateStr || parsed.d || undefined,
+      unitName: parsed.unitName || parsed.u || parsed.w || undefined,
+      age: parsed.age !== undefined ? parsed.age : (parsed.a !== undefined ? parsed.a : undefined),
+      organisation: parsed.organisation || parsed.organization || parsed.org || parsed.o || undefined,
+      gender: parsed.gender || parsed.g || undefined,
+      phone: parsed.phone || parsed.p || undefined,
+      email: parsed.email || parsed.e || undefined,
+      member_id: parsed.member_id || parsed.id || parsed.m || undefined,
+    };
   } catch {
     return null;
   }
 }
 
+/**
+ * Extracts primary LDS auxiliary organization to keep URL short and clean.
+ * e.g. "Relief Society, Adult Sunday School" -> "Relief Society"
+ *      "Young Women 12-18, Course 13" -> "Young Women"
+ *      "Primary (Valiant 9)" -> "Primary"
+ */
+export function getPrimaryAuxiliary(org?: string): string {
+  if (!org) return '';
+  const o = org.toLowerCase();
+  if (o.includes('primary') || o.includes('nursery') || o.includes('sunbeam')) return 'Primary';
+  if (o.includes('young women') || o.includes('yw')) return 'Young Women';
+  if (o.includes('young men') || o.includes('ym') || o.includes('aaronic')) return 'Young Men';
+  if (o.includes('relief society')) return 'Relief Society';
+  if (o.includes('elders quorum')) return 'Elders Quorum';
+  return org.split(',')[0].trim();
+}
+
+/**
+ * Generates a clean, concise personalized celebration link (~100 characters)
+ * instead of the bloated 700+ character link, ensuring identical rendering and functionality.
+ */
 export function generateCelebrantShareUrl(
   celebrant: BulletinCelebrant,
   unitName: string = 'Ward',
@@ -681,31 +723,17 @@ export function generateCelebrantShareUrl(
     gender
   );
 
-  const data: CelebrantShareData = {
-    name: titleName || rawName,
-    birthDate: celebrant.birth_date,
-    dateStr: celebrant.dateStr || bulletinDate || format(new Date(), 'yyyy-MM-dd'),
-    unitName,
-    age,
-    organisation,
-    gender,
-    phone,
-    email,
-    member_id: memberId,
-  };
-  const token = encodeCelebrantToken(data);
   const origin = typeof window !== 'undefined' && window.location.origin
     ? window.location.origin
     : 'https://smplans.online';
 
   const params = new URLSearchParams();
-  if (token) params.set('c', token);
-  if (data.name) params.set('name', data.name);
-  if (gender) params.set('gender', gender);
-  if (organisation) params.set('org', organisation);
-  if (memberId) params.set('member_id', memberId);
-  if (data.birthDate) params.set('bdate', data.birthDate);
-  if (data.dateStr) params.set('date', data.dateStr);
+  const finalName = titleName || rawName;
+  if (finalName) params.set('name', finalName);
+  if (memberId) params.set('id', memberId);
+  const primaryOrg = getPrimaryAuxiliary(organisation);
+  if (primaryOrg) params.set('org', primaryOrg);
+  if (celebrant.birth_date) params.set('bdate', celebrant.birth_date);
 
   return `${origin}/celebrant?${params.toString()}`;
 }

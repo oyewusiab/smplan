@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
-import { useSearchParams, useNavigate, Link } from 'react-router-dom';
+import { useSearchParams, useParams, useNavigate, Link } from 'react-router-dom';
 import {
   Sparkles, Heart, Gift, MessageSquare, Share2, Copy, Check,
   Volume2, VolumeX, Cake, PartyPopper, Star, Shield, ArrowRight,
@@ -9,6 +9,7 @@ import {
   decodeCelebrantToken,
   cleanPhoneNumberForWhatsApp,
   formatBirthdayLabel,
+  generateCelebrantShareUrl,
   type CelebrantShareData
 } from '../utils/bulletinBirthdayEngine';
 import { formatHonorificName, findMemberInList, namesMatch } from '../utils/memberTitle';
@@ -174,6 +175,7 @@ const INITIAL_WARD_NOTES: CelebrantCardNote[] = [
 
 export function CelebrantCelebrationPage() {
   const [searchParams] = useSearchParams();
+  const { id: pathId } = useParams<{ id?: string }>();
   const navigate = useNavigate();
 
   // 1. Decode Celebrant Information from URL parameters or token
@@ -184,16 +186,17 @@ export function CelebrantCelebrationPage() {
       if (decoded) return decoded;
     }
 
-    // Direct Query Parameter Fallback
+    // Direct Query Parameter Fallback / Clean Short URL (~100 chars)
     const nameParam = searchParams.get('name') || searchParams.get('n') || 'Beloved Celebrant';
     const bDate = searchParams.get('bdate') || searchParams.get('b') || '';
     const dateStr = searchParams.get('date') || searchParams.get('d') || '';
-    const unitName = searchParams.get('unit') || searchParams.get('ward') || 'Ward';
-    const ageParam = parseInt(searchParams.get('age') || '', 10);
-    const org = searchParams.get('org') || searchParams.get('organisation') || searchParams.get('organization') || '';
-    const phone = searchParams.get('phone') || '';
+    const unitName = searchParams.get('unit') || searchParams.get('ward') || searchParams.get('w') || 'Ward';
+    const ageRaw = searchParams.get('age') || searchParams.get('a') || '';
+    const ageParam = parseInt(ageRaw, 10);
+    const org = searchParams.get('org') || searchParams.get('organisation') || searchParams.get('organization') || searchParams.get('o') || '';
+    const phone = searchParams.get('phone') || searchParams.get('p') || '';
     const genderParam = searchParams.get('gender') || searchParams.get('g') || '';
-    const memberIdParam = searchParams.get('member_id') || searchParams.get('id') || '';
+    const memberIdParam = pathId || searchParams.get('member_id') || searchParams.get('id') || searchParams.get('m') || '';
 
     return {
       name: nameParam,
@@ -206,7 +209,7 @@ export function CelebrantCelebrationPage() {
       member_id: memberIdParam || undefined,
       phone,
     };
-  }, [searchParams]);
+  }, [searchParams, pathId]);
 
   const cleanName = (celebrantData.name || 'Celebrant').replace(/\s*\([^)]+\)$/, '').trim();
 
@@ -221,10 +224,13 @@ export function CelebrantCelebrationPage() {
     celebrantData.organisation || ((celebrantData.gender === 'F' || inferredGender === 'F') ? 'Relief Society' : undefined)
   );
   const [resolvedMemberId, setResolvedMemberId] = useState<string | undefined>(celebrantData.member_id);
+  const [resolvedPhone, setResolvedPhone] = useState<string | undefined>(celebrantData.phone);
+  const [resolvedAge, setResolvedAge] = useState<number | undefined>(celebrantData.age);
+  const [resolvedBirthDate, setResolvedBirthDate] = useState<string | undefined>(celebrantData.birthDate);
 
   // Fallback lookup from cached member registry
   useEffect(() => {
-    if (!resolvedGender || !resolvedOrg) {
+    if (!resolvedGender || !resolvedOrg || !resolvedPhone || resolvedAge === undefined || !resolvedBirthDate) {
       const match = findMemberInList(cleanName);
       if (match) {
         if (!resolvedGender && match.gender) setResolvedGender(match.gender);
@@ -232,29 +238,39 @@ export function CelebrantCelebrationPage() {
         if (!resolvedMemberId && (match.member_id || match.members_id)) {
           setResolvedMemberId(match.member_id || match.members_id);
         }
+        if (!resolvedPhone && match.phone) setResolvedPhone(match.phone);
+        if (resolvedAge === undefined && match.age !== undefined) setResolvedAge(match.age);
+        if (!resolvedBirthDate && (match.birth_date || match.birthday)) setResolvedBirthDate(match.birth_date || match.birthday);
       }
     }
-  }, [cleanName, resolvedGender, resolvedOrg, resolvedMemberId]);
+  }, [cleanName, resolvedGender, resolvedOrg, resolvedMemberId, resolvedPhone, resolvedAge, resolvedBirthDate]);
 
   // Also cross-reference with live bulletin celebrants list if demographic details are incomplete
   useEffect(() => {
-    if (!resolvedGender || !resolvedOrg || !resolvedMemberId) {
+    if (!resolvedGender || !resolvedOrg || !resolvedMemberId || !resolvedPhone || resolvedAge === undefined || !resolvedBirthDate) {
       bulletinsApi.getLive().then((res: any) => {
         if (res && res.ok && res.data && Array.isArray(res.data.birthday_celebrants_list)) {
-          const found = res.data.birthday_celebrants_list.find((c: any) => namesMatch(c.name, cleanName));
+          const found = res.data.birthday_celebrants_list.find((c: any) => 
+            (resolvedMemberId && c.member_id === resolvedMemberId) || namesMatch(c.name, cleanName)
+          );
           if (found) {
             if (found.gender && !resolvedGender) setResolvedGender(found.gender);
             if (found.organisation && !resolvedOrg) setResolvedOrg(found.organisation);
             if (found.member_id && !resolvedMemberId) setResolvedMemberId(found.member_id);
+            if (found.phone && !resolvedPhone) setResolvedPhone(found.phone);
+            if (found.age !== undefined && resolvedAge === undefined) setResolvedAge(found.age);
+            if (found.birth_date && !resolvedBirthDate) setResolvedBirthDate(found.birth_date);
           }
         }
       }).catch(() => {});
     }
-  }, [cleanName, resolvedGender, resolvedOrg, resolvedMemberId]);
+  }, [cleanName, resolvedGender, resolvedOrg, resolvedMemberId, resolvedPhone, resolvedAge, resolvedBirthDate]);
 
   const effectiveGender = resolvedGender || celebrantData.gender || inferredGender || undefined;
   const effectiveOrg = resolvedOrg || celebrantData.organisation || (effectiveGender === 'F' ? 'Relief Society' : undefined);
   const effectiveMemberId = resolvedMemberId || celebrantData.member_id;
+  const effectiveAge = resolvedAge !== undefined ? resolvedAge : celebrantData.age;
+  const effectiveBirthDate = resolvedBirthDate || celebrantData.birthDate;
 
   const displayName = formatHonorificName(
     cleanName,
@@ -267,7 +283,7 @@ export function CelebrantCelebrationPage() {
     effectiveGender
   );
 
-  const ageCategory = determineAgeCategory(celebrantData.age, effectiveOrg);
+  const ageCategory = determineAgeCategory(effectiveAge, effectiveOrg);
   const content = CATEGORY_CONTENT[ageCategory];
 
   // 2. Temporal Status Calculation
@@ -318,9 +334,11 @@ export function CelebrantCelebrationPage() {
         if (!isMounted || !res) return;
 
         if (res.celebrant_info) {
-          if (res.celebrant_info.gender) setResolvedGender(res.celebrant_info.gender);
-          if (res.celebrant_info.organisation) setResolvedOrg(res.celebrant_info.organisation);
-          if (res.celebrant_info.member_id) setResolvedMemberId(res.celebrant_info.member_id);
+          if (res.celebrant_info.gender && !resolvedGender) setResolvedGender(res.celebrant_info.gender);
+          if (res.celebrant_info.organisation && !resolvedOrg) setResolvedOrg(res.celebrant_info.organisation);
+          if (res.celebrant_info.member_id && !resolvedMemberId) setResolvedMemberId(res.celebrant_info.member_id);
+          if (res.celebrant_info.phone && !resolvedPhone) setResolvedPhone(res.celebrant_info.phone);
+          if (res.celebrant_info.age !== undefined && resolvedAge === undefined) setResolvedAge(res.celebrant_info.age);
         }
 
         if (!res.data || !Array.isArray(res.data)) return;
@@ -626,9 +644,27 @@ export function CelebrantCelebrationPage() {
     }
   };
 
+  // Generate short, clean URL for sharing (~100 chars)
+  const cleanShareUrl = useMemo(() => {
+    return generateCelebrantShareUrl(
+      {
+        name: displayName || cleanName,
+        birth_date: effectiveBirthDate,
+        dateStr: celebrantData.dateStr,
+        gender: effectiveGender,
+        organisation: effectiveOrg,
+        member_id: effectiveMemberId,
+        phone: resolvedPhone || celebrantData.phone,
+        age: effectiveAge,
+      },
+      celebrantData.unitName || 'Ward',
+      celebrantData.dateStr
+    );
+  }, [displayName, cleanName, effectiveBirthDate, celebrantData, effectiveGender, effectiveOrg, effectiveMemberId, resolvedPhone, effectiveAge]);
+
   // Copy shareable link
   const handleCopyLink = () => {
-    navigator.clipboard.writeText(window.location.href);
+    navigator.clipboard.writeText(cleanShareUrl);
     setCopiedLink(true);
     toast.success('Celebration link copied! Share with ward members & friends!');
     setTimeout(() => setCopiedLink(false), 2500);
@@ -639,7 +675,7 @@ export function CelebrantCelebrationPage() {
     const text = encodeURIComponent(
       `🎉 Join us in celebrating our dear ${displayName} on their birthday today!\n\n` +
       `Check out their personalized celebration page, leave a loving message, and pop some blessing balloons:\n` +
-      `${window.location.href}\n\n` +
+      `${cleanShareUrl}\n\n` +
       `Prepared with love by the ${celebrantData.unitName || 'Ward'} family. ❤️`
     );
     window.open(`https://wa.me/?text=${text}`, '_blank');
@@ -647,11 +683,12 @@ export function CelebrantCelebrationPage() {
 
   // Direct WhatsApp greeting to the celebrant
   const handleDirectCelebrantWhatsApp = () => {
-    if (!celebrantData.phone) {
+    const directPhone = resolvedPhone || celebrantData.phone;
+    if (!directPhone) {
       toast.error('Phone number not available for this celebrant.');
       return;
     }
-    const cleanPhone = cleanPhoneNumberForWhatsApp(celebrantData.phone);
+    const cleanPhone = cleanPhoneNumberForWhatsApp(directPhone);
     const text = encodeURIComponent(
       `Happy Birthday, ${displayName}! 🎂🎉\n\n` +
       `Wishing you Heavenly Father's richest blessings, joy, good health, and peace on your special day!\n\n` +
@@ -731,7 +768,7 @@ export function CelebrantCelebrationPage() {
               💝 Sweet Keepsake & Memories
             </span>
             <p className="text-sm text-slate-300">
-              We celebrated {displayName}'s birthday on {celebrantData.birthDate || celebrantData.dateStr}. Heavenly Father's blessings and the warm messages on this wall remain forever!
+              We celebrated {displayName}'s birthday on {effectiveBirthDate || celebrantData.dateStr}. Heavenly Father's blessings and the warm messages on this wall remain forever!
             </p>
           </div>
         )}
@@ -768,7 +805,7 @@ export function CelebrantCelebrationPage() {
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-950/70 backdrop-blur-md text-amber-300 border border-amber-400/50 text-xs font-black uppercase tracking-wider">
               <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-spin" />
               <span>{content.badgeLabel}</span>
-              {celebrantData.birthDate && <span>• {celebrantData.birthDate}</span>}
+              {effectiveBirthDate && <span>• {effectiveBirthDate}</span>}
             </div>
 
             <h1 className="text-3xl sm:text-5xl font-black text-white tracking-tight drop-shadow-md">
