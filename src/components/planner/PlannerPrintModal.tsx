@@ -62,9 +62,9 @@ export function PlannerPrintModal({ open, onClose, planner, agendas }: PlannerPr
   };
 
   // Format person with Brother / Sister / Elder / Bishop / President title
-  const formatMemberName = (name: string, gender?: 'M' | 'F' | '', prefix?: string) => {
-    if (!name || !name.trim()) return '—';
-    const trimmed = name.trim();
+  const formatMemberName = (name: unknown, gender?: 'M' | 'F' | '', prefix?: string) => {
+    const trimmed = String(name || '').trim();
+    if (!trimmed) return '—';
     if (
       trimmed.startsWith('Bro.') || trimmed.startsWith('Brother') ||
       trimmed.startsWith('Sis.') || trimmed.startsWith('Sister') ||

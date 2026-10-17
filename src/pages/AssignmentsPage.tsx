@@ -146,12 +146,12 @@ const buildAssignmentsFromPlanner = (
     const weekId = ag.week_id || `week_${idx + 1}`;
 
     // 1. Invocation (Opening Prayer)
-    if (ag.opening_prayer && ag.opening_prayer.trim()) {
-      const pName = ag.opening_prayer.trim();
-      const contact = getContact(pName);
+    const opName = String(ag.opening_prayer || '').trim();
+    if (opName) {
+      const contact = getContact(opName);
       const existing = existingList.find(ea =>
         ea.date === meetingDate &&
-        (ea.person || '').trim().toLowerCase() === pName.toLowerCase() &&
+        String(ea.person || '').trim().toLowerCase() === opName.toLowerCase() &&
         ea.role === 'OPENING_PRAYER'
       );
 
@@ -160,7 +160,7 @@ const buildAssignmentsFromPlanner = (
         planner_id: planner.planner_id,
         week_id: weekId,
         date: meetingDate,
-        person: pName,
+        person: opName,
         role: 'OPENING_PRAYER',
         topic: 'Opening Prayer',
         minutes: 2,
@@ -179,12 +179,12 @@ const buildAssignmentsFromPlanner = (
     }
 
     // 2. Benediction (Closing Prayer)
-    if (ag.closing_prayer && ag.closing_prayer.trim()) {
-      const pName = ag.closing_prayer.trim();
-      const contact = getContact(pName);
+    const cpName = String(ag.closing_prayer || '').trim();
+    if (cpName) {
+      const contact = getContact(cpName);
       const existing = existingList.find(ea =>
         ea.date === meetingDate &&
-        (ea.person || '').trim().toLowerCase() === pName.toLowerCase() &&
+        String(ea.person || '').trim().toLowerCase() === cpName.toLowerCase() &&
         ea.role === 'CLOSING_PRAYER'
       );
 
@@ -193,7 +193,7 @@ const buildAssignmentsFromPlanner = (
         planner_id: planner.planner_id,
         week_id: weekId,
         date: meetingDate,
-        person: pName,
+        person: cpName,
         role: 'CLOSING_PRAYER',
         topic: 'Closing Prayer',
         minutes: 2,
@@ -214,13 +214,13 @@ const buildAssignmentsFromPlanner = (
     // 3. Speakers
     const speakersList = parseSpeakersList(ag.speakers);
     speakersList.forEach((sp, sIdx) => {
-      if (sp && sp.name && sp.name.trim()) {
-        const pName = sp.name.trim();
+      const pName = String(sp?.name || '').trim();
+      if (pName) {
         const contact = getContact(pName);
         const roleLabel = sIdx === 0 ? 'SPEAKER_1' : sIdx === 1 ? 'SPEAKER_2' : sIdx === 2 ? 'SPEAKER_3' : 'SPEAKER';
         const existing = existingList.find(ea =>
           ea.date === meetingDate &&
-          (ea.person || '').trim().toLowerCase() === pName.toLowerCase() &&
+          String(ea.person || '').trim().toLowerCase() === pName.toLowerCase() &&
           (ea.role === roleLabel || ea.role?.includes('SPEAKER'))
         );
 
@@ -262,13 +262,13 @@ const buildAssignmentsFromPlanner = (
         const list = duties![dutyType];
         if (Array.isArray(list)) {
           list.forEach((name, dIdx) => {
-            if (name && name.trim()) {
-              const pName = name.trim();
+            const pName = String(name || '').trim();
+            if (pName) {
               const contact = getContact(pName);
               const roleName = `SACRAMENT_${dutyType.toUpperCase()}`;
               const existing = existingList.find(ea =>
                 ea.date === meetingDate &&
-                (ea.person || '').trim().toLowerCase() === pName.toLowerCase() &&
+                String(ea.person || '').trim().toLowerCase() === pName.toLowerCase() &&
                 ea.role === roleName
               );
 

@@ -675,14 +675,29 @@ function hasActualSpeakers(speakersVal: unknown): boolean {
   // Speaker helpers for agenda
   const getAgendaSpeakers = (agenda: Agenda): SpeakerItem[] => {
     try {
-      if (Array.isArray(agenda.speakers)) {
-        return agenda.speakers;
+      let rawSpeakers = agenda.speakers;
+      if (typeof rawSpeakers === 'string' && rawSpeakers.trim()) {
+        try {
+          rawSpeakers = JSON.parse(rawSpeakers);
+        } catch { /* fallback */ }
       }
-      if (typeof agenda.speakers === 'string' && agenda.speakers.trim()) {
-        const parsed = JSON.parse(agenda.speakers);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
+      if (Array.isArray(rawSpeakers)) {
+        return rawSpeakers.map(s => {
+          if (typeof s === 'string') {
+            return { name: s, gender: 'M' as const, topic: '' };
+          }
+          if (s && typeof s === 'object') {
+            return {
+              ...s,
+              name: String(s.name || ''),
+              gender: (s.gender === 'F' ? 'F' : 'M') as 'M' | 'F',
+              topic: String(s.topic || ''),
+              scripture_ref: s.scripture_ref ? String(s.scripture_ref) : '',
+              talk_link: s.talk_link ? String(s.talk_link) : '',
+            };
+          }
+          return { name: '', gender: 'M' as const, topic: '' };
+        });
       }
     } catch { /* fallback */ }
     return [
@@ -720,7 +735,7 @@ function hasActualSpeakers(speakersVal: unknown): boolean {
 
   // Hymn input change handler (accurately parses number and title, matches hymn library, prevents # accumulation)
   const handleHymnChange = (wIdx: number, type: 'opening' | 'sacrament' | 'closing', rawVal: string) => {
-    const cleanVal = rawVal.trim();
+    const cleanVal = String(rawVal || '').trim();
     if (!cleanVal) {
       if (type === 'opening') {
         updateAgendaField(wIdx, { opening_hymn: '', opening_hymn_number: '' });
@@ -837,39 +852,59 @@ function hasActualSpeakers(speakersVal: unknown): boolean {
   };
 
   // Conflict detector: check if member was assigned recently in this planner or historical
-  const checkMemberConflict = (memberName: string, currentWeekIdx: number, currentRole: string) => {
-    if (!memberName || !memberName.trim()) return null;
-    const cleanName = memberName.trim().toLowerCase();
+  const checkMemberConflict = (memberName: unknown, currentWeekIdx: number, currentRole: string) => {
+    if (!memberName) return null;
+    const cleanName = String(memberName).trim().toLowerCase();
+    if (!cleanName) return null;
 
     // Check other weeks in current planner
     for (let wIdx = 0; wIdx < agendas.length; wIdx++) {
       const ag = agendas[wIdx];
-      const weekLabel = `Week ${wIdx + 1} (${ag.date ? format(new Date(ag.date), 'MMM d') : ''})`;
+      let weekDateStr = '';
+      try {
+        if (ag.date) {
+          const d = new Date(ag.date);
+          if (!isNaN(d.getTime())) weekDateStr = format(d, 'MMM d');
+        }
+      } catch { /* fallback */ }
+      const weekLabel = `Week ${wIdx + 1}${weekDateStr ? ` (${weekDateStr})` : ''}`;
 
       // Check prayers
-      if (ag.opening_prayer && ag.opening_prayer.trim().toLowerCase() === cleanName && !(wIdx === currentWeekIdx && currentRole === 'Opening Prayer')) {
+      const op = String(ag.opening_prayer || '').trim().toLowerCase();
+      if (op && op === cleanName && !(wIdx === currentWeekIdx && currentRole === 'Opening Prayer')) {
         return `Already assigned for Opening Prayer in ${weekLabel} of this planner`;
       }
-      if (ag.closing_prayer && ag.closing_prayer.trim().toLowerCase() === cleanName && !(wIdx === currentWeekIdx && currentRole === 'Closing Prayer')) {
+      const cp = String(ag.closing_prayer || '').trim().toLowerCase();
+      if (cp && cp === cleanName && !(wIdx === currentWeekIdx && currentRole === 'Closing Prayer')) {
         return `Already assigned for Closing Prayer in ${weekLabel} of this planner`;
       }
 
       // Check speakers
       const sps = getAgendaSpeakers(ag);
       for (let sI = 0; sI < sps.length; sI++) {
-        if (sps[sI].name && sps[sI].name.trim().toLowerCase() === cleanName && !(wIdx === currentWeekIdx && currentRole === `Speaker ${sI + 1}`)) {
+        const spName = String(sps[sI]?.name || '').trim().toLowerCase();
+        if (spName && spName === cleanName && !(wIdx === currentWeekIdx && currentRole === `Speaker ${sI + 1}`)) {
           return `Already assigned as Speaker in ${weekLabel} of this planner`;
         }
       }
     }
 
     // Check past 6 months historical assignments
-    const pastMatch = historicalAssignments.find(a =>
-      a.person && a.person.trim().toLowerCase() === cleanName && a.planner_id !== planner?.planner_id
-    );
+    const pastMatch = historicalAssignments.find(a => {
+      if (!a || !a.person) return false;
+      const personName = String(a.person).trim().toLowerCase();
+      return personName && personName === cleanName && a.planner_id !== planner?.planner_id;
+    });
 
     if (pastMatch) {
-      return `Selected for ${pastMatch.role || 'Assignment'} on ${pastMatch.date ? format(new Date(pastMatch.date), 'MMM d, yyyy') : 'recent plan'}`;
+      let pDateStr = 'recent plan';
+      try {
+        if (pastMatch.date) {
+          const d = new Date(pastMatch.date);
+          if (!isNaN(d.getTime())) pDateStr = format(d, 'MMM d, yyyy');
+        }
+      } catch { /* fallback */ }
+      return `Selected for ${pastMatch.role || 'Assignment'} on ${pDateStr}`;
     }
 
     return null;
@@ -910,7 +945,8 @@ function hasActualSpeakers(speakersVal: unknown): boolean {
   // Readiness / Completeness calculator for a single week
   const computeWeekReadiness = (ag: Agenda): { percent: number; isReady: boolean; missing: string[] } => {
     if (ag.is_canceled) {
-      if (ag.cancel_reason && ag.cancel_reason.trim()) {
+      const cancelReason = String(ag.cancel_reason || '').trim();
+      if (cancelReason) {
         return { percent: 100, isReady: true, missing: [] };
       }
       return { percent: 50, isReady: false, missing: ['Reason for no sacrament meeting'] };
@@ -964,26 +1000,34 @@ function hasActualSpeakers(speakersVal: unknown): boolean {
   };
 
   // Hymn Conflict / Recently Used Detector
-  const checkHymnRecentlyUsed = (hymnText: string, currentWeekIdx: number): string | null => {
-    if (!hymnText || !hymnText.trim()) return null;
-    const clean = hymnText.trim().toLowerCase();
+  const checkHymnRecentlyUsed = (hymnText: unknown, currentWeekIdx: number): string | null => {
+    if (!hymnText) return null;
+    const clean = String(hymnText).trim().toLowerCase();
+    if (!clean) return null;
 
     for (let wIdx = 0; wIdx < agendas.length; wIdx++) {
       if (wIdx === currentWeekIdx) continue;
       const otherAg = agendas[wIdx];
-      const weekLabel = `Week ${wIdx + 1} (${otherAg.date ? format(new Date(otherAg.date), 'MMM d') : ''})`;
+      let weekDateStr = '';
+      try {
+        if (otherAg.date) {
+          const d = new Date(otherAg.date);
+          if (!isNaN(d.getTime())) weekDateStr = format(d, 'MMM d');
+        }
+      } catch { /* fallback */ }
+      const weekLabel = `Week ${wIdx + 1}${weekDateStr ? ` (${weekDateStr})` : ''}`;
 
-      const otherOpening = `${otherAg.opening_hymn_number || ''} ${otherAg.opening_hymn || ''}`.trim().toLowerCase();
-      const otherSacrament = `${otherAg.sacrament_hymn_number || ''} ${otherAg.sacrament_hymn || ''}`.trim().toLowerCase();
-      const otherClosing = `${otherAg.closing_hymn_number || ''} ${otherAg.closing_hymn || ''}`.trim().toLowerCase();
+      const otherOpening = `${String(otherAg.opening_hymn_number || '')} ${String(otherAg.opening_hymn || '')}`.trim().toLowerCase();
+      const otherSacrament = `${String(otherAg.sacrament_hymn_number || '')} ${String(otherAg.sacrament_hymn || '')}`.trim().toLowerCase();
+      const otherClosing = `${String(otherAg.closing_hymn_number || '')} ${String(otherAg.closing_hymn || '')}`.trim().toLowerCase();
 
-      if (otherOpening.includes(clean) || (clean.length > 3 && clean.includes(otherOpening) && otherOpening.length > 3)) {
+      if (otherOpening && (otherOpening.includes(clean) || (clean.length > 3 && clean.includes(otherOpening) && otherOpening.length > 3))) {
         return `Selected as Opening Hymn in ${weekLabel}`;
       }
-      if (otherSacrament.includes(clean) || (clean.length > 3 && clean.includes(otherSacrament) && otherSacrament.length > 3)) {
+      if (otherSacrament && (otherSacrament.includes(clean) || (clean.length > 3 && clean.includes(otherSacrament) && otherSacrament.length > 3))) {
         return `Selected as Sacrament Hymn in ${weekLabel}`;
       }
-      if (otherClosing.includes(clean) || (clean.length > 3 && clean.includes(otherClosing) && otherClosing.length > 3)) {
+      if (otherClosing && (otherClosing.includes(clean) || (clean.length > 3 && clean.includes(otherClosing) && otherClosing.length > 3))) {
         return `Selected as Closing Hymn in ${weekLabel}`;
       }
     }
@@ -994,68 +1038,87 @@ function hasActualSpeakers(speakersVal: unknown): boolean {
   const allPlannerAlerts = useMemo(() => {
     const alerts: { weekIdx: number; weekLabel: string; role: string; personOrItem: string; message: string }[] = [];
 
-    agendas.forEach((ag, wIdx) => {
-      const weekLabel = `Week ${wIdx + 1}${ag.date ? ` (${format(new Date(ag.date), 'MMM d')})` : ''}`;
+    try {
+      agendas.forEach((ag, wIdx) => {
+        let dateLabel = '';
+        try {
+          if (ag.date) {
+            const parsedD = new Date(ag.date);
+            if (!isNaN(parsedD.getTime())) {
+              dateLabel = ` (${format(parsedD, 'MMM d')})`;
+            }
+          }
+        } catch { /* ignore date formatting error */ }
+        const weekLabel = `Week ${wIdx + 1}${dateLabel}`;
 
-      // Check Speakers
-      const sps = getAgendaSpeakers(ag);
-      sps.forEach((sp, sIdx) => {
-        if (sp.name && sp.name.trim()) {
-          const c = checkMemberConflict(sp.name, wIdx, `Speaker ${sIdx + 1}`);
+        // Check Speakers
+        const sps = getAgendaSpeakers(ag);
+        sps.forEach((sp, sIdx) => {
+          const spName = String(sp?.name || '').trim();
+          if (spName) {
+            const c = checkMemberConflict(spName, wIdx, `Speaker ${sIdx + 1}`);
+            if (c) {
+              alerts.push({
+                weekIdx: wIdx,
+                weekLabel,
+                role: `Speaker ${sIdx + 1}`,
+                personOrItem: spName,
+                message: c,
+              });
+            }
+          }
+        });
+
+        // Check Opening Prayer
+        const opName = String(ag.opening_prayer || '').trim();
+        if (opName) {
+          const c = checkMemberConflict(opName, wIdx, 'Opening Prayer');
           if (c) {
             alerts.push({
               weekIdx: wIdx,
               weekLabel,
-              role: `Speaker ${sIdx + 1}`,
-              personOrItem: sp.name,
+              role: 'Opening Prayer',
+              personOrItem: opName,
               message: c,
             });
           }
         }
+
+        // Check Closing Prayer
+        const cpName = String(ag.closing_prayer || '').trim();
+        if (cpName) {
+          const c = checkMemberConflict(cpName, wIdx, 'Closing Prayer');
+          if (c) {
+            alerts.push({
+              weekIdx: wIdx,
+              weekLabel,
+              role: 'Closing Prayer',
+              personOrItem: cpName,
+              message: c,
+            });
+          }
+        }
+
+        // Check Hymns
+        const opHymn = String(ag.opening_hymn || '').trim();
+        if (opHymn) {
+          const hC = checkHymnRecentlyUsed(opHymn, wIdx);
+          if (hC) alerts.push({ weekIdx: wIdx, weekLabel, role: 'Opening Hymn', personOrItem: opHymn, message: hC });
+        }
+        const sacHymn = String(ag.sacrament_hymn || '').trim();
+        if (sacHymn) {
+          const hC = checkHymnRecentlyUsed(sacHymn, wIdx);
+          if (hC) alerts.push({ weekIdx: wIdx, weekLabel, role: 'Sacrament Hymn', personOrItem: sacHymn, message: hC });
+        }
+        const clHymn = String(ag.closing_hymn || '').trim();
+        if (clHymn) {
+          const hC = checkHymnRecentlyUsed(clHymn, wIdx);
+          if (hC) alerts.push({ weekIdx: wIdx, weekLabel, role: 'Closing Hymn', personOrItem: clHymn, message: hC });
+        }
       });
-
-      // Check Opening Prayer
-      if (ag.opening_prayer && ag.opening_prayer.trim()) {
-        const c = checkMemberConflict(ag.opening_prayer, wIdx, 'Opening Prayer');
-        if (c) {
-          alerts.push({
-            weekIdx: wIdx,
-            weekLabel,
-            role: 'Opening Prayer',
-            personOrItem: ag.opening_prayer,
-            message: c,
-          });
-        }
-      }
-
-      // Check Closing Prayer
-      if (ag.closing_prayer && ag.closing_prayer.trim()) {
-        const c = checkMemberConflict(ag.closing_prayer, wIdx, 'Closing Prayer');
-        if (c) {
-          alerts.push({
-            weekIdx: wIdx,
-            weekLabel,
-            role: 'Closing Prayer',
-            personOrItem: ag.closing_prayer,
-            message: c,
-          });
-        }
-      }
-
-      // Check Hymns
-      if (ag.opening_hymn) {
-        const hC = checkHymnRecentlyUsed(ag.opening_hymn, wIdx);
-        if (hC) alerts.push({ weekIdx: wIdx, weekLabel, role: 'Opening Hymn', personOrItem: ag.opening_hymn, message: hC });
-      }
-      if (ag.sacrament_hymn) {
-        const hC = checkHymnRecentlyUsed(ag.sacrament_hymn, wIdx);
-        if (hC) alerts.push({ weekIdx: wIdx, weekLabel, role: 'Sacrament Hymn', personOrItem: ag.sacrament_hymn, message: hC });
-      }
-      if (ag.closing_hymn) {
-        const hC = checkHymnRecentlyUsed(ag.closing_hymn, wIdx);
-        if (hC) alerts.push({ weekIdx: wIdx, weekLabel, role: 'Closing Hymn', personOrItem: ag.closing_hymn, message: hC });
-      }
-    });
+    } catch (err) {
+      console.error('Error computing planner alerts:', err);
+    }
 
     return alerts;
   }, [agendas, historicalAssignments]);
