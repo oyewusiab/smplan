@@ -52,7 +52,7 @@ export const FEMALE_NAME_TOKENS = new Set([
 
   // Niger Delta / Edo / Urhobo Female Names
   'ebi', 'ogor', 'onome', 'ese', 'isioma', 'osariemen', 'efua', 'oviemuno', 'oghenekevwe',
-  'ivie', 'omorose', 'ehis', 'osato', 'oghenero', 'omena'
+  'ivie', 'omorose', 'ehis', 'osato', 'oghenero', 'omena', 'kofo', 'olayiwola'
 ]);
 
 export const MALE_NAME_TOKENS = new Set([
@@ -69,6 +69,11 @@ export const MALE_NAME_TOKENS = new Set([
   'clarence', 'donald', 'gerald', 'ronald', 'roger', 'douglas', 'kevin', 'jason', 'eric',
   'jeffrey', 'scott', 'gary', 'larry', 'justin', 'brandon', 'keith', 'craig', 'ian', 'colin',
   'neil', 'graham', 'christopher', 'nicholas', 'bruce', 'carl', 'gregory', 'frank',
+  'brayden', 'braden', 'braeden', 'braydon', 'jayden', 'jaiden', 'jaden', 'kayden', 'kaiden',
+  'kaden', 'caiden', 'aiden', 'ayden', 'aidan', 'caden', 'mason', 'liam', 'ethan', 'lucas',
+  'logan', 'oliver', 'owen', 'connor', 'hunter', 'landon', 'cooper', 'parker', 'carson',
+  'blake', 'chase', 'miles', 'nathaniel', 'tyler', 'austin', 'dylan', 'bryce', 'brody', 'ashton',
+  'kobe', 'lebron', 'otesile',
 
   // Nigerian Yoruba Male Names & Indicators
   'oluwakayode', 'kayode', 'oluwadarasimi', 'babatunde', 'tunde', 'femi', 'olufemi', 'segun',

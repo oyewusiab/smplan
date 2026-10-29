@@ -365,7 +365,7 @@ export function formatCelebrantDisplayName(
 
   const name = formatHonorificName(
     rawName,
-    { gender, calling: organisation, organisation, member_id: memberId },
+    { gender, organisation, member_id: memberId },
     gender
   );
 
@@ -716,7 +716,6 @@ export function generateCelebrantShareUrl(
     rawName,
     {
       gender,
-      calling: organisation,
       organisation,
       member_id: memberId,
     },
@@ -730,10 +729,16 @@ export function generateCelebrantShareUrl(
   const params = new URLSearchParams();
   const finalName = titleName || rawName;
   if (finalName) params.set('name', finalName);
+  if (gender) {
+    params.set('g', gender);
+    params.set('gender', gender);
+  }
   if (memberId) params.set('id', memberId);
+  if (age !== undefined) params.set('age', String(age));
   const primaryOrg = getPrimaryAuxiliary(organisation);
   if (primaryOrg) params.set('org', primaryOrg);
   if (celebrant.birth_date) params.set('bdate', celebrant.birth_date);
+  if (celebrant.dateStr || bulletinDate) params.set('date', celebrant.dateStr || bulletinDate || '');
 
   return `${origin}/celebrant?${params.toString()}`;
 }

@@ -50,7 +50,6 @@ export function BirthdayWishModal({
       clean,
       {
         gender: effectiveGender,
-        calling: effectiveOrg,
         organisation: effectiveOrg,
         member_id: cel.member_id,
       },

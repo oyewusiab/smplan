@@ -348,7 +348,6 @@ export function TodayBirthdayCelebrationCard({
               cleanName,
               {
                 gender: effectiveGender,
-                calling: effectiveOrg,
                 organisation: effectiveOrg,
                 member_id: celebrant.member_id,
               },

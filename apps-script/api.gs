@@ -2923,9 +2923,12 @@ function handleGetBulletinDraftData(params) {
       if (match) {
         var calling = (match.calling || match.callings || '').toLowerCase();
         var gender = (match.gender || match.sex || '').toUpperCase();
+        var isMale = gender === 'M' || gender === 'MALE';
+        var isFemale = gender === 'F' || gender === 'FEMALE';
         if (calling.indexOf('bishop') !== -1) return 'Bishop ' + cleanBase;
         if (calling.indexOf('president') !== -1) return 'President ' + cleanBase;
-        if (gender === 'F' || gender === 'FEMALE' || calling.indexOf('relief society') !== -1 || calling.indexOf('young women') !== -1 || calling.indexOf('primary') !== -1) {
+        if (isMale) return 'Brother ' + cleanBase;
+        if (isFemale || calling.indexOf('relief society') !== -1 || calling.indexOf('young women') !== -1 || calling.indexOf('primary president') !== -1) {
           return 'Sister ' + cleanBase;
         }
         return 'Brother ' + cleanBase;
@@ -5445,7 +5448,9 @@ function sendOtherAgendaNotifications(agendaInput, customRecipients) {
 
     // 5. Gender / Auxiliary: Sister
     const gUpper = String(gender).toUpperCase();
-    if (detectedTitle === 'Sister' || gUpper === 'F' || gUpper === 'FEMALE' || /relief society|young women|primary/i.test(calling)) {
+    const isMale = gUpper === 'M' || gUpper === 'MALE';
+    const isFemale = gUpper === 'F' || gUpper === 'FEMALE';
+    if (!isMale && (detectedTitle === 'Sister' || isFemale || /relief society|young women/i.test(calling) || /primary president/i.test(calling))) {
       return 'Sister ' + baseName;
     }
 

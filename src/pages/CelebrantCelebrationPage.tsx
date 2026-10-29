@@ -276,7 +276,6 @@ export function CelebrantCelebrationPage() {
     cleanName,
     {
       gender: effectiveGender,
-      calling: effectiveOrg,
       organisation: effectiveOrg,
       member_id: effectiveMemberId,
     },

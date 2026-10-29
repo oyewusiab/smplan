@@ -748,7 +748,6 @@ export function PublicBulletinLandingPage({ previewBulletin, isPreview = false }
                           clean,
                           {
                             gender: effectiveGender,
-                            calling: effectiveOrg,
                             organisation: effectiveOrg,
                             member_id: c.member_id,
                           },

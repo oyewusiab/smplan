@@ -240,17 +240,20 @@ export function formatHonorificName(
   // 5. Gender / Auxiliary Priority: Sister
   // If gender is F/Female, or organisation/calling is Relief Society or Young Women, ALWAYS output Sister.
   // Female status ALWAYS supersedes an erroneous 'Brother' detected prefix.
+  // Conversely, a male member or boy can NEVER be given the 'Sister' title.
   const gUpper = String(gender).toUpperCase();
   const isFemaleGender = gUpper === 'F' || gUpper === 'FEMALE';
-  const isFemaleAuxiliary = /relief society|young women/i.test(organisation) || /relief society|young women/i.test(calling);
+  const isMaleGender = gUpper === 'M' || gUpper === 'MALE';
+  const isFemaleAuxiliary = /relief society|young women/i.test(organisation) || /relief society|young women/i.test(calling) || /primary president|primary presidency/i.test(calling);
 
-  if (
-    isFemaleGender ||
-    isFemaleAuxiliary ||
-    /primary/i.test(calling) ||
-    (detectedTitle === 'Sister' && gUpper !== 'M' && gUpper !== 'MALE')
-  ) {
-    return `Sister ${baseName}`;
+  if (!isMaleGender) {
+    if (
+      isFemaleGender ||
+      isFemaleAuxiliary ||
+      (detectedTitle === 'Sister')
+    ) {
+      return `Sister ${baseName}`;
+    }
   }
 
   // 6. Default to Brother for male/general leaders
