@@ -103,6 +103,9 @@ function autoInvalidateOnMutation(action: string) {
     invalidateClientCache('GET_OTHER_AGENDA');
     invalidateClientCache('LIST_ASSIGNMENTS');
     invalidateClientCache('GET_MEMBERS_ANALYTICS');
+  } else if (action.includes('ASSIGNMENT')) {
+    invalidateClientCache('LIST_ASSIGNMENTS');
+    invalidateClientCache('GET_MEMBERS_ANALYTICS');
   } else if (action.includes('MEMBER')) {
     invalidateClientCache('LIST_MEMBERS');
     invalidateClientCache('GET_MEMBERS_ANALYTICS');

@@ -15,6 +15,7 @@ import type { Assignment, Member, Planner, User, AssignmentStatus, AssignmentRsv
 import { format, parseISO, isValid } from 'date-fns';
 import toast from 'react-hot-toast';
 import { formatTime12h, formatDateDisplay, isPastDate } from '../utils/formatters';
+import { getSelectablePlanners, normalizePlannerState } from '../utils/plannerStates';
 import { parseSpeakersList } from '../utils/AgendaPrintEngine';
 import { AssignmentSlipPrintModal } from '../components/assignments/AssignmentSlipPrintModal';
 import { WhatsAppInviteModal } from '../components/assignments/WhatsAppInviteModal';
@@ -304,16 +305,22 @@ const buildAssignmentsFromPlanner = (
 };
 
   // Load and reconcile assignments for a specific planner
-  const loadPlannerAssignments = async (plannerId: string, availablePlanners?: Planner[], availableMembers?: Member[]) => {
+  const loadPlannerAssignments = async (
+    plannerId: string,
+    availablePlanners?: Planner[],
+    availableMembers?: Member[],
+    forceRefresh = false
+  ) => {
     if (!session || !plannerId) return;
     const allPlanners = availablePlanners || planners;
     const allMembers = availableMembers || members;
     const currentPl = allPlanners.find(p => p.planner_id === plannerId);
+    const requestOptions = forceRefresh ? { forceRefresh: true } : undefined;
 
     try {
       const [agRes, asRes] = await Promise.allSettled([
-        agendasApi.list(session.token, plannerId) as Promise<{ ok: boolean; data: any[] }>,
-        assignmentsApi.list(session.token, plannerId) as Promise<{ ok: boolean; data: Assignment[] }>,
+        agendasApi.list(session.token, plannerId, requestOptions) as Promise<{ ok: boolean; data: any[] }>,
+        assignmentsApi.list(session.token, plannerId, requestOptions) as Promise<{ ok: boolean; data: Assignment[] }>,
       ]);
 
       const rawAgendas = (agRes.status === 'fulfilled' && agRes.value.ok && Array.isArray(agRes.value.data)) ? agRes.value.data : [];
@@ -333,14 +340,15 @@ const buildAssignmentsFromPlanner = (
   };
 
   // Load all initial data
-  const load = async () => {
+  const load = async (forceRefresh = false) => {
     if (!session) return;
     setLoading(true);
+    const requestOptions = forceRefresh ? { forceRefresh: true } : undefined;
     try {
       const [pRes, mRes, sRes] = await Promise.allSettled([
-        plannersApi.list(session.token) as Promise<{ ok: boolean; data: Planner[] }>,
-        membersApi.list(session.token) as Promise<{ ok: boolean; data: Member[] }>,
-        assignmentsApi.getSecretaryInfo(session.token) as Promise<{ ok: boolean; data: any }>,
+        plannersApi.list(session.token, requestOptions) as Promise<{ ok: boolean; data: Planner[] }>,
+        membersApi.list(session.token, requestOptions) as Promise<{ ok: boolean; data: Member[] }>,
+        assignmentsApi.getSecretaryInfo(session.token, requestOptions) as Promise<{ ok: boolean; data: any }>,
       ]);
 
       let loadedPlanners: Planner[] = [];
@@ -350,13 +358,18 @@ const buildAssignmentsFromPlanner = (
       if (pRes.status === 'fulfilled' && pRes.value.ok) {
         loadedPlanners = pRes.value.data || [];
         setPlanners(loadedPlanners);
-        const submitted = loadedPlanners.filter(p => p.state === 'SUBMITTED');
-        if (!initialPlId && submitted.length > 0) {
-          initialPlId = submitted[0].planner_id;
-          setSelectedPlannerId(initialPlId);
-        } else if (!initialPlId && loadedPlanners.length > 0) {
-          initialPlId = loadedPlanners[0].planner_id;
-          setSelectedPlannerId(initialPlId);
+        const selectable = getSelectablePlanners(loadedPlanners);
+        const hasValidSelection = Boolean(initialPlId && selectable.some(p => p.planner_id === initialPlId));
+        if (!hasValidSelection) {
+          if (selectable.length > 0) {
+            initialPlId = selectable[0].planner_id;
+            setSelectedPlannerId(initialPlId);
+          } else {
+            initialPlId = '';
+            setSelectedPlannerId('');
+            setAssignments([]);
+            setSelectedIds(new Set());
+          }
         }
       }
 
@@ -382,7 +395,7 @@ const buildAssignmentsFromPlanner = (
       }
 
       if (initialPlId) {
-        await loadPlannerAssignments(initialPlId, loadedPlanners, loadedMembers);
+        await loadPlannerAssignments(initialPlId, loadedPlanners, loadedMembers, forceRefresh);
       }
     } catch {
       toast.error('Failed to load assignments');
@@ -397,6 +410,11 @@ const buildAssignmentsFromPlanner = (
   const handlePlannerChange = async (newPlannerId: string) => {
     setSelectedPlannerId(newPlannerId);
     if (!session) return;
+    if (!newPlannerId) {
+      setAssignments([]);
+      setSelectedIds(new Set());
+      return;
+    }
     setLoading(true);
     try {
       await loadPlannerAssignments(newPlannerId);
@@ -652,7 +670,7 @@ const buildAssignmentsFromPlanner = (
       toast.success(form.assignment_id ? 'Assignment updated' : 'Assignment created');
       setShowForm(false);
       setForm({ role: 'SPEAKER_1', minutes: 10, status: 'PENDING' });
-      load();
+      load(true);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Save failed');
     } finally {
@@ -693,7 +711,7 @@ const buildAssignmentsFromPlanner = (
     .sort((a, b) => (b.readiness_score || 0) - (a.readiness_score || 0))
     .map((m) => ({ value: m.name, label: `${m.name} (score: ${Math.round(m.readiness_score || 0)})` }));
 
-  const submittedPlanners = planners.filter(p => p.state === 'SUBMITTED');
+  const selectablePlanners = useMemo(() => getSelectablePlanners(planners), [planners]);
   const currentPlanner = planners.find(p => p.planner_id === selectedPlannerId);
   const activeUnitName = currentPlanner?.unit_name || secretaryInfo.unit_name || 'Obantoko Ward';
 
@@ -719,7 +737,7 @@ const buildAssignmentsFromPlanner = (
               size="sm"
               variant="outline"
               icon={<RefreshCw className="h-4 w-4" />}
-              onClick={load}
+              onClick={() => load(true)}
               loading={loading}
             >
               Refresh
@@ -762,7 +780,7 @@ const buildAssignmentsFromPlanner = (
                   <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">Select Monthly Sacrament Planner</h3>
                 </div>
                 <p className="text-xs text-slate-600">
-                  Select a submitted monthly planner to instantly extract speakers, prayers, and sacrament duties.
+                  Select a submitted or approved monthly planner to instantly extract speakers, prayers, and sacrament duties.
                 </p>
               </div>
 
@@ -772,12 +790,15 @@ const buildAssignmentsFromPlanner = (
                   onChange={(e) => handlePlannerChange(e.target.value)}
                   className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-slate-800 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                 >
-                  <option value="">-- Select Submitted Planner --</option>
-                  {submittedPlanners.map((p) => (
-                    <option key={p.planner_id} value={p.planner_id}>
-                      {format(new Date(p.year, p.month - 1), 'MMMM yyyy')} — {p.unit_name}
-                    </option>
-                  ))}
+                  <option value="">-- Select Submitted / Approved Planner --</option>
+                  {selectablePlanners.map((p) => {
+                    const stateLabel = normalizePlannerState(p.state);
+                    return (
+                      <option key={p.planner_id} value={p.planner_id}>
+                        {format(new Date(Number(p.year), Number(p.month) - 1, 1), 'MMMM yyyy')} — {p.unit_name}{stateLabel ? ` (${stateLabel})` : ''}
+                      </option>
+                    );
+                  })}
                 </select>
 
                 <Button
